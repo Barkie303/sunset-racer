@@ -150,6 +150,42 @@ function paintBillboard(text, sub, bg, fg) {
   return c;
 }
 
+function paintPine() {
+  const [c, g] = canvas(130, 260);
+  g.fillStyle = '#3a2a1c';
+  g.fillRect(60, 216, 10, 44);
+  const tiers = [[8, 216, 122], [22, 168, 108], [38, 122, 92], [54, 78, 76]];
+  g.fillStyle = '#14532d';
+  for (const [x, y, w] of tiers) {
+    g.beginPath();
+    g.moveTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w / 2, y - 56);
+    g.closePath(); g.fill();
+  }
+  g.fillStyle = 'rgba(226,232,240,0.85)'; // snow dusting on the top
+  g.beginPath(); g.moveTo(56, 58); g.lineTo(74, 58); g.lineTo(65, 40);
+  g.closePath(); g.fill();
+  return c;
+}
+
+function paintTower() {
+  const [c, g] = canvas(170, 300);
+  g.fillStyle = '#0a0f24';
+  g.fillRect(20, 30, 130, 270);
+  g.fillStyle = '#22d3ee';
+  g.fillRect(20, 30, 130, 5);
+  g.fillStyle = '#e879f9';
+  g.fillRect(20, 290, 130, 5);
+  g.fillStyle = '#bae6fd';
+  for (let y = 52; y < 280; y += 22)
+    for (let x = 32; x < 138; x += 18)
+      if ((x * 7 + y * 13) % 5 < 2) g.fillRect(x, y, 9, 12);
+  g.fillStyle = '#f0abfc';
+  g.shadowColor = '#e879f9'; g.shadowBlur = 14;
+  g.fillRect(52, 96, 66, 16);
+  g.shadowBlur = 0;
+  return c;
+}
+
 function paintGantry() {
   const [c, g] = canvas(640, 200);
   g.fillStyle = '#23232e';
@@ -162,7 +198,7 @@ function paintGantry() {
   }
   g.fillStyle = '#ffd23e'; g.textAlign = 'center';
   g.font = '900 30px system-ui, sans-serif';
-  g.fillText('CORAL COAST GRAND PRIX', 320, 24);
+  g.fillText('SUNSET RACER GP', 320, 24);
   return c;
 }
 
@@ -170,15 +206,21 @@ export function makeSprites() {
   return {
     cars: CAR_LIVERIES.map((l) => paintCar(l.body, l.accent, l.variant)),
     palm: paintPalm(),
+    pine: paintPine(),
+    tower: paintTower(),
     lamp: paintLamp(),
     rock: paintRock(),
     cactus: paintCactus(),
     arrowL: paintArrow(-1),
     arrowR: paintArrow(1),
-    signGP: paintBillboard('CORAL GP', '3 LAPS · 8 CARS', '#12233d', '#ffd23e'),
+    signGP: paintBillboard('SUNSET GP', '4 TRACKS · 8 CARS', '#12233d', '#ffd23e'),
     signNitro: paintBillboard('NITRO+', 'DRIFT TO CHARGE', '#3d1226', '#ff7ad9'),
     signSunset: paintBillboard('SUNSET 66', 'COAST ROAD', '#40200f', '#ffb35c'),
     signCoral: paintBillboard('CORAL', 'BEACH CLUB', '#0d3b33', '#7dffd4'),
+    signNeon: paintBillboard('NEON', 'HARBOR NIGHTS', '#0b1030', '#22d3ee'),
+    signHarbor: paintBillboard('HARBOR', 'PIER 9 GP', '#1e1b4b', '#e879f9'),
+    signAlpine: paintBillboard('ALPINE', 'PASS · RAIN', '#1f2937', '#e2e8f0'),
+    signDune: paintBillboard('MIRAGE', 'DUNES 300', '#451a03', '#fbbf24'),
     gantry: paintGantry(),
   };
 }

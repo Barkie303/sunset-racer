@@ -1,9 +1,11 @@
-// main.js — boots Sunset Racer: builds the track, sprites and scenery,
-// runs the fixed-step game loop (title demo, countdown, race, finish),
+// main.js — boots Sunset Racer GP: builds the 4 tracks, sprites and
+// scenery, runs the fixed-step game loop (title demo, garage car/track
+// select, single races and the 4-race cup with standings and podium),
 // drains race events into particles and sound, and stages deterministic
-// screenshot scenes when the page is opened with ?shot=cover|start|nitro|finish.
+// screenshot scenes when the page is opened with ?shot=cover|garage|rain|podium.
 
 import { buildTrack, makeRng, findSegment, SEG_LEN } from './track.js';
+import { TRACKS } from './tracks.js';
 import { makeSprites } from './sprites.js';
 import { makeScenery, scrollScenery, drawSky } from './scenery.js';
 import { renderRoad, drawPlayerCar, PLAYER_Z } from './road.js';
@@ -11,6 +13,8 @@ import { makeRace, resetRace, updateRace, standings, MAX_SPEED } from './race.js
 import { makeParticles, updateParticles, drawParticles, drawSpeedLines } from './particles.js';
 import { emitDriftSmoke, emitDust, emitSparks, emitNitroFlames, burstConfetti } from './particles.js';
 import { drawHud, drawTitle, drawResults, drawPaused } from './hud.js';
+import { CARS, makeCup, cupAward, cupStandings, drawGarage, drawCupStandings, drawPodium } from './garage.js';
+import { drawRain, drawSpray, drawHeadlights } from './weather.js';
 import { makeInput, consumePresses } from './input.js';
 import { makeAudio } from './audio.js';
 
@@ -21,17 +25,25 @@ const params = new URLSearchParams(location.search);
 const shotMode = params.get('shot');
 
 const rng = makeRng(20261202);
-const track = buildTrack();
+const tracks = TRACKS.map((def) => buildTrack(def));
+const sceneries = TRACKS.map((def) => makeScenery(makeRng(def.seed + 5), def.sky));
 const sprites = makeSprites();
-const scenery = makeScenery(rng);
-const race = makeRace(track);
 const particles = makeParticles();
 const input = makeInput(canvas);
 const audio = makeAudio();
 
-let screen = 'title'; // title | race | paused
+// Garage selection + cup championship state.
+const sel = { car: 0, track: 0, cup: false };
+const cup = makeCup();
+let track = tracks[0];
+let scenery = sceneries[0];
+const race = makeRace(track, CARS[0]);
+
+let screen = 'title'; // title | garage | race | paused | cup | podium
 let time = 0;
 let demoT = 0;
+let podiumRows = null;
+let cupAwarded = false;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -89,17 +101,25 @@ function stepGame(dt, driveInput) {
 }
 
 function render() {
+  if (screen === 'garage') { drawGarage(g, W, H, sel, tracks, sprites, time); return; }
+  if (screen === 'podium') {
+    drawPodium(g, W, H, podiumRows, sprites, time, cup.active);
+    drawParticles(g, particles);
+    return;
+  }
   g.save();
   if (race.shake > 0.02) {
     g.translate((rng() - 0.5) * race.shake * 14, (rng() - 0.5) * race.shake * 10);
   }
-  g.fillStyle = '#cf7f42';
+  g.fillStyle = track.palette.dark.ground;
   g.fillRect(-20, -20, W + 40, H + 40);
   drawSky(g, scenery, W, H / 2, time);
   renderRoad(g, W, H, track, race.position, race.playerX, sprites, time);
+  const dark = track.def.sky === 'night' || track.weather === 'rain';
+  if (dark) drawHeadlights(g, W, H, W / 2 + race.steerVis * 26, H - 26, time);
   drawParticles(g, particles);
   const kmh = race.speed / MAX_SPEED * 262;
-  drawPlayerCar(g, W, H, sprites.cars[0], {
+  drawPlayerCar(g, W, H, sprites.cars[sel.car], {
     steer: race.steerVis,
     speedPct: race.speed / MAX_SPEED,
     drift: race.drifting ? race.driftSide : 0,
@@ -108,21 +128,64 @@ function render() {
     nitro: race.nitroOn,
     time,
   });
+  if (track.weather === 'rain') {
+    drawSpray(g, W / 2 + race.steerVis * 26, H - 22, race.speed / MAX_SPEED, time);
+    drawRain(g, W, H, time, race.speed / MAX_SPEED);
+  }
   if (race.nitroOn) drawSpeedLines(g, W, H, 0.85, time);
   g.restore();
   if (screen === 'title') drawTitle(g, W, H, time, sprites);
-  else {
+  else if (screen === 'cup') {
     drawHud(g, W, H, track, race, kmh);
-    if (race.state === 'finished' && race.showResults) drawResults(g, W, H, standings(race));
+    drawCupStandings(g, W, H, cupStandings(cup, sel.car), cup, tracks);
+  } else {
+    drawHud(g, W, H, track, race, kmh);
+    if (race.state === 'finished' && race.showResults && screen === 'race')
+      drawResults(g, W, H, standings(race));
     if (screen === 'paused') drawPaused(g, W, H);
   }
 }
 
-function startRace() {
+function loadTrack(i) {
+  track = tracks[i];
+  scenery = sceneries[i];
+  race.car = CARS[sel.car];
+  race.playerSprite = sel.car;
   resetRace(race, track);
   particles.list = []; particles.confetti = [];
+  cupAwarded = false;
+}
+
+function startRace() {
+  if (sel.cup) {
+    cup.active = true; cup.round = 0;
+    cup.points.fill(0); cup.wins.fill(0);
+    loadTrack(0);
+  } else {
+    cup.active = false;
+    loadTrack(sel.track);
+  }
   screen = 'race';
   audio.unlock();
+}
+
+// After a finish: single race goes to the podium; a cup race awards
+// points, shows standings, then the next round or the final podium.
+function advanceAfterFinish() {
+  if (!cup.active) {
+    podiumRows = standings(race);
+    screen = 'podium';
+    burstConfetti(particles, W, rng);
+    return;
+  }
+  if (!cupAwarded) { cupAward(cup, standings(race)); cupAwarded = true; cup.round++; }
+  if (cup.round >= 4) {
+    podiumRows = cupStandings(cup, sel.car);
+    screen = 'podium';
+    burstConfetti(particles, W, rng);
+  } else {
+    screen = 'cup';
+  }
 }
 
 let last = performance.now(), acc = 0;
@@ -131,9 +194,25 @@ function frame(now) {
   acc += Math.min(0.1, (now - last) / 1000);
   last = now;
   const pressed = consumePresses(input);
-  if (pressed.start && (screen === 'title' || race.state === 'finished')) startRace();
-  if (pressed.restart && screen !== 'title') startRace();
-  if (pressed.pause && screen !== 'title') screen = screen === 'paused' ? 'race' : 'paused';
+  if (screen === 'title' && pressed.start) screen = 'garage';
+  else if (screen === 'garage') {
+    if (pressed.menuLeft) sel.car = (sel.car + 7) % 8;
+    if (pressed.menuRight) sel.car = (sel.car + 1) % 8;
+    if (pressed.menuUp) sel.track = (sel.track + 3) % 4;
+    if (pressed.menuDown) sel.track = (sel.track + 1) % 4;
+    if (pressed.cup) sel.cup = !sel.cup;
+    if (pressed.start) startRace();
+  } else if (screen === 'race' && race.state === 'finished' && race.showResults && pressed.start) {
+    advanceAfterFinish();
+  } else if (screen === 'cup' && pressed.start) {
+    loadTrack(cup.round);
+    screen = 'race';
+  } else if (screen === 'podium' && pressed.start) {
+    cup.active = false;
+    screen = 'garage';
+  }
+  if (pressed.restart && screen === 'race') { loadTrack(cup.active ? cup.round : sel.track); screen = 'race'; }
+  if (pressed.pause && (screen === 'race' || screen === 'paused')) screen = screen === 'paused' ? 'race' : 'paused';
   if (screen === 'paused') { render(); return; }
   while (acc >= STEP) {
     acc -= STEP;
@@ -142,8 +221,11 @@ function frame(now) {
       if (race.state === 'countdown') race.countdownT = Math.min(race.countdownT, 0.01);
       if (race.state === 'finished' || demoT > 75) { resetRace(race, track); demoT = 0; race.countdownT = 0.01; }
       stepGame(STEP, autopilotInput());
+    } else if (screen === 'race' || screen === 'cup') {
+      stepGame(STEP, screen === 'cup' ? autopilotInput() : input);
     } else {
-      stepGame(STEP, input);
+      time += STEP;
+      updateParticles(particles, STEP);
     }
   }
   render();
@@ -174,60 +256,73 @@ function syncWasAhead() {
 }
 
 function stageShot(name) {
-  screen = 'race';
   document.getElementById('hint').style.display = 'none';
-  if (name === 'start') {
-    resetRace(race, track);
-    race.countdownT = 1.35; // two red lights lit, "2" on the gantry panel
-    runSteps(2, { up: true, down: false, left: false, right: false, nitro: false, steerAxis: 0 });
-  } else if (name === 'cover') {
-    resetRace(race, track);
-    placePlayerAt(690, 2, 0.78); // mid-hairpin, lap 2, drifting
-    race.playerX = 0.45; race.raceTime = 57.4; race.lapTime = 21.2;
-    race.bestLap = 36.1; race.driftScore = 640; race.nitro = 62;
-    // ROSA just ahead-left, braking deep into the hairpin: about to be passed
-    race.rivals[0].dist = race.playerDist + 1050; race.rivals[0].offset = -0.3;
-    race.rivals[0].speed = MAX_SPEED * 0.45; race.rivals[0].maxFactor = 0.5; race.rivals[0].phase = 4.0;
-    race.rivals[1].dist = race.playerDist + 4600; race.rivals[1].offset = 0.3; race.rivals[1].speed = MAX_SPEED * 0.66;
-    const behind = [-2600, -4600, -6800, -9200, -12000];
+  if (name === 'garage') {
+    screen = 'garage';
+    sel.car = 1; sel.track = 1; sel.cup = true; // VULCANO R, cup mode
+    time = 1.2;
+    render();
+    window.__shotReady = true;
+    return;
+  }
+  if (name === 'podium') {
+    sel.car = 0;
+    cup.active = true; cup.round = 4;
+    cup.points = [86, 72, 64, 58, 49, 41, 33, 25];
+    cup.wins = [2, 1, 1, 0, 0, 0, 0, 0];
+    podiumRows = cupStandings(cup, 0);
+    screen = 'podium';
+    time = 2.4;
+    burstConfetti(particles, W, rng);
+    for (let i = 0; i < 40; i++) updateParticles(particles, STEP);
+    render();
+    window.__shotReady = true;
+    return;
+  }
+  screen = 'race';
+  if (name === 'cover') {
+    // Neon Harbor at night: lap 2, charging toward the lit gantry,
+    // tower tight, nitro burning.
+    sel.car = 3; sel.cup = false;
+    loadTrack(1);
+    const n = track.segments.length;
+    placePlayerAt(n - 46, 2, 0.92);
+    race.playerX = 0.25; race.raceTime = 61.8; race.lapTime = 24.9;
+    race.bestLap = 38.2; race.lastLap = 38.2; race.splitDelta = 0;
+    race.driftScore = 860; race.nitro = 58;
+    race.rivals[0].dist = race.playerDist + 1500; race.rivals[0].offset = -0.3;
+    race.rivals[0].speed = MAX_SPEED * 0.9;
+    race.rivals[1].dist = race.playerDist + 4200; race.rivals[1].offset = 0.35;
+    race.rivals[1].speed = MAX_SPEED * 0.95;
+    const behind = [-1400, -2900, -4400, -6100, -8000];
     behind.forEach((d, i) => {
       race.rivals[i + 2].dist = race.playerDist + d;
-      race.rivals[i + 2].speed = MAX_SPEED * 0.58;
+      race.rivals[i + 2].speed = MAX_SPEED * 0.88;
       race.rivals[i + 2].offset = (i % 2 ? 0.35 : -0.3);
     });
     syncWasAhead();
-    runSteps(55, () => autopilotInput());
-  } else if (name === 'nitro') {
-    resetRace(race, track);
-    placePlayerAt(562, 3, 1.3); // palm avenue, final lap, full boost
-    race.playerX = -0.15; race.raceTime = 96.8; race.lapTime = 24.6;
-    race.bestLap = 35.4; race.driftScore = 1180; race.nitro = 72;
-    race.rivals[0].dist = race.playerDist + 3400; race.rivals[0].offset = 0.5; race.rivals[0].speed = MAX_SPEED * 0.98;
-    const behindN = [-1300, -2800, -4500, -6400, -8500, -10800];
-    behindN.forEach((d, i) => {
-      race.rivals[i + 1].dist = race.playerDist + d;
-      race.rivals[i + 1].speed = MAX_SPEED * 0.9;
-      race.rivals[i + 1].offset = (i % 2 ? -0.4 : 0.3);
+    runSteps(30, { up: true, down: false, left: false, right: false, nitro: true, steerAxis: 0 });
+  } else if (name === 'rain') {
+    // Alpine Pass in the rain: final lap, drifting a switchback,
+    // spray flying, VERDANT X (the rain specialist) at the wheel.
+    sel.car = 5; sel.cup = false;
+    loadTrack(2);
+    placePlayerAt(210, 3, 0.74);
+    race.playerX = -0.4; race.raceTime = 118.4; race.lapTime = 31.6;
+    race.bestLap = 41.7; race.lastLap = 40.9; race.splitDelta = -0.8;
+    race.driftScore = 1320; race.nitro = 47;
+    race.rivals[0].dist = race.playerDist + 1200; race.rivals[0].offset = 0.3;
+    race.rivals[0].speed = MAX_SPEED * 0.6;
+    race.rivals[1].dist = race.playerDist + 3800; race.rivals[1].offset = -0.35;
+    race.rivals[1].speed = MAX_SPEED * 0.7;
+    const behindR = [-1200, -2600, -4200, -5900, -7700];
+    behindR.forEach((d, i) => {
+      race.rivals[i + 2].dist = race.playerDist + d;
+      race.rivals[i + 2].speed = MAX_SPEED * 0.66;
+      race.rivals[i + 2].offset = (i % 2 ? -0.3 : 0.4);
     });
     syncWasAhead();
-    runSteps(42, { up: true, down: false, left: false, right: false, nitro: true, steerAxis: 0 });
-  } else if (name === 'finish') {
-    resetRace(race, track);
-    placePlayerAt(1132, 3, 0.62); // rolling under the gantry to the line
-    race.playerX = 0.08; race.raceTime = 104.6; race.lapTime = 34.9;
-    race.bestLap = 34.9; race.driftScore = 1540; race.nitro = 41;
-    race.state = 'finished'; race.playerFinishTime = 104.6; race.finishT = 0.7;
-    race.finishOrder = ['YOU'];
-    race.rivals[0].finished = true; race.rivals[0].finishTime = 106.4;
-    race.rivals[0].dist = race.playerDist - 650; race.rivals[0].offset = -0.55; race.rivals[0].speed = MAX_SPEED * 0.6;
-    race.rivals[1].finished = true; race.rivals[1].finishTime = 108.9;
-    race.rivals[1].dist = race.playerDist - 1500; race.rivals[1].offset = 0.5; race.rivals[1].speed = MAX_SPEED * 0.58;
-    for (let i = 2; i < 7; i++) { race.rivals[i].dist = race.playerDist - 2400 - i * 900; race.rivals[i].speed = MAX_SPEED * 0.55; }
-    race.messages.push({ text: 'FINISH — 1ST PLACE', kind: 'big', t: 0.35, ttl: 3 });
-    burstConfetti(particles, W, rng);
-    syncWasAhead();
-    runSteps(10, { up: false, down: false, left: false, right: false, nitro: false, steerAxis: 0 });
-    for (let i = 0; i < 25; i++) updateParticles(particles, STEP); // let the confetti fall into frame
+    runSteps(48, () => autopilotInput());
   }
   render();
   window.__shotReady = true;
@@ -237,4 +332,4 @@ if (shotMode) stageShot(shotMode);
 else requestAnimationFrame(frame);
 
 // Debug handle for automated playtests (not used by the game itself).
-window.__sunset = { race, track };
+window.__sunset = { race, tracks, sel, cup };

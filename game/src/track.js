@@ -1,7 +1,8 @@
-// track.js — builds the Coral Coast Grand Prix circuit as a list of road
-// segments. Each segment carries a curve (lateral bend) and a height, so
-// the renderer can project a pseudo-3D road. Roadside props are placed
-// here too, and the minimap outline is integrated from the same data.
+// track.js — builds any of the four GP circuits (see tracks.js) as a
+// list of road segments. Each segment carries a curve (lateral bend)
+// and a height, so the renderer can project a pseudo-3D road. Roadside
+// props are placed here too, and the minimap outline is integrated
+// from the same data.
 
 export const SEG_LEN = 200;        // world units per segment
 export const RUMBLE = 3;           // segments per rumble-strip band
@@ -61,47 +62,33 @@ const addLowRollingHills = (s) => {
   addRoad(s, 10, 10, 10, -2, 5); addRoad(s, 10, 10, 10, 0, 0);
 };
 
-// The circuit: a coastal loop. Start/finish straight with the gantry,
-// a fast right sweeper, rolling hills, an S-bend, a tight hairpin that
-// rewards early braking, a palm avenue for nitro runs, then home.
-function buildCircuit() {
+// The circuit is built from the track definition's curve program:
+// [enter, hold, leave, curve, height] tuples in order.
+function buildCircuit(program) {
   const s = [];
-  addStraight(s, 30);            // start / finish straight
-  addCurve(s, 30, 2, 10);        // fast right sweeper uphill
-  addLowRollingHills(s);         // rolling crests
-  addCurve(s, 25, -3, -12);      // left drop
-  addRoad(s, 20, 20, 20, 4, 0);  // S-bend right
-  addRoad(s, 20, 20, 20, -4, 0); // S-bend left
-  addStraight(s, 20);            // palm avenue (nitro straight)
-  addCurve(s, 18, 6, 4);         // hairpin entry
-  addRoad(s, 25, 30, 25, 6, -6); // the hairpin itself
-  addCurve(s, 25, -2, -14);      // downhill left
-  addHill(s, 20, -7);            // dive to the coast
-  addCurve(s, 30, 3, 20);        // seaside right, climbing home
-  addRoad(s, 15, 15, 15, -5, 8); // chicane
-  addRoad(s, 15, 15, 15, 5, -8);
-  addStraight(s, 25);            // run to the line
+  for (const [enter, hold, leave, curve, y] of program)
+    addRoad(s, enter, hold, leave, curve, y);
   return s;
 }
 
-// Roadside dressing: palms line the avenue, arrow boards warn before the
-// hairpin and chicane, lamps and billboards everywhere else.
-function dressRoadside(segments, rng) {
+// Roadside dressing follows the track's prop set: palms on the coast,
+// neon towers in the city, pines in the mountains, cacti in the desert.
+function dressRoadside(segments, rng, props) {
   const n = segments.length;
   const at = (i, kind, offset, scale = 1) =>
     segments[((i % n) + n) % n].sprites.push({ kind, offset, scale });
   for (let i = 0; i < n; i++) {
     const seg = segments[i];
-    if (i % 7 === 0) at(i, 'palm', -2.2 - rng() * 0.8, 0.9 + rng() * 0.5);
-    if (i % 9 === 4) at(i, 'palm', 2.2 + rng() * 0.8, 0.9 + rng() * 0.5);
-    if (i % 16 === 8) at(i, 'lamp', -1.35, 1);
-    if (i % 16 === 0) at(i, 'lamp', 1.35, 1);
-    if (i % 23 === 11) at(i, 'rock', (rng() < 0.5 ? -1 : 1) * (3 + rng() * 2), 0.7 + rng());
-    if (i % 29 === 5) at(i, 'cactus', (rng() < 0.5 ? -1 : 1) * (2.6 + rng()), 0.8 + rng() * 0.4);
+    if (i % 7 === 0) at(i, props.a, -2.2 - rng() * 0.8, 0.9 + rng() * 0.5);
+    if (i % 9 === 4) at(i, props.b, 2.2 + rng() * 0.8, 0.9 + rng() * 0.5);
+    if (props.lamp && i % 16 === 8) at(i, 'lamp', -1.35, 1);
+    if (props.lamp && i % 16 === 0) at(i, 'lamp', 1.35, 1);
+    if (props.rock && i % 23 === 11) at(i, 'rock', (rng() < 0.5 ? -1 : 1) * (3 + rng() * 2), 0.7 + rng());
+    if (props.cactus && i % 29 === 5) at(i, 'cactus', (rng() < 0.5 ? -1 : 1) * (2.6 + rng()), 0.8 + rng() * 0.4);
     if (Math.abs(seg.curve) >= 4 && i % 6 === 0)
       at(i, seg.curve > 0 ? 'arrowR' : 'arrowL', seg.curve > 0 ? -1.5 : 1.5, 1);
   }
-  const signs = ['signGP', 'signNitro', 'signSunset', 'signCoral'];
+  const signs = props.signs;
   for (let i = 0; i < 10; i++)
     at(40 + i * 71, signs[i % signs.length], i % 2 ? 2.6 : -2.6, 1.15);
   at(2, 'gantry', 0, 1); // start/finish gantry spans the road
@@ -132,15 +119,18 @@ function buildMinimap(segments) {
   return { pts, minX, maxX, minZ, maxZ };
 }
 
-export function buildTrack(seed = 20261202) {
-  const segments = buildCircuit();
-  dressRoadside(segments, makeRng(seed));
+export function buildTrack(def) {
+  const segments = buildCircuit(def.program);
+  dressRoadside(segments, makeRng(def.seed), def.props);
   const trackLength = segments.length * SEG_LEN;
   const minimap = buildMinimap(segments);
   // Start line sits a few segments in; the gantry marks it.
   const startIndex = 4;
   segments[startIndex].isStart = true;
-  return { segments, trackLength, minimap, startIndex };
+  return {
+    segments, trackLength, minimap, startIndex,
+    def, name: def.name, palette: def.palette, weather: def.weather,
+  };
 }
 
 export function findSegment(track, z) {

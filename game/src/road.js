@@ -12,10 +12,8 @@ export const DRAW_DIST = 170;
 export const FOG_DENSITY = 4.2;
 export const PLAYER_Z = CAMERA_H * CAMERA_DEPTH;
 
-const COLORS = {
-  light: { road: '#7d7086', ground: '#d98a4b', rumble: '#f6f2ea', lane: '#ffe9b0' },
-  dark: { road: '#75667f', ground: '#cf7f42', rumble: '#d93b3b', lane: '#75667f' },
-};
+// Road palettes live with the track definitions in tracks.js; the
+// renderer reads track.palette so every circuit has its own light.
 
 function polygon(g, x1, y1, x2, y2, x3, y3, x4, y4, color) {
   g.fillStyle = color;
@@ -35,8 +33,8 @@ function project(p, camX, camY, camZ, W, H) {
 
 const expFog = (d, density) => 1 - Math.pow(Math.E, -(d * d * density));
 
-function renderSegment(g, W, seg) {
-  const c = COLORS[seg.color];
+function renderSegment(g, W, seg, palette, wet) {
+  const c = palette[seg.color];
   const p1 = seg.p1.screen, p2 = seg.p2.screen;
   const r1 = p1.w / 5, r2 = p2.w / 5;
   g.fillStyle = c.ground;
@@ -44,6 +42,12 @@ function renderSegment(g, W, seg) {
   polygon(g, p1.x - p1.w - r1, p1.y, p1.x - p1.w, p1.y, p2.x - p2.w, p2.y, p2.x - p2.w - r2, p2.y, c.rumble);
   polygon(g, p1.x + p1.w + r1, p1.y, p1.x + p1.w, p1.y, p2.x + p2.w, p2.y, p2.x + p2.w + r2, p2.y, c.rumble);
   polygon(g, p1.x - p1.w, p1.y, p1.x + p1.w, p1.y, p2.x + p2.w, p2.y, p2.x - p2.w, p2.y, c.road);
+  if (wet) {
+    // rain-slick asphalt: a pale sheen down the middle of the road
+    const s1 = p1.w * 0.55, s2 = p2.w * 0.55;
+    polygon(g, p1.x - s1, p1.y, p1.x + s1, p1.y, p2.x + s2, p2.y, p2.x - s2, p2.y,
+      'rgba(203,225,245,0.16)');
+  }
   if (seg.isStart) {
     // checkered start/finish line painted across the asphalt
     const cols = 10;
@@ -62,16 +66,17 @@ function renderSegment(g, W, seg) {
     }
   }
   if (seg.fog > 0.02) {
-    g.fillStyle = `rgba(242,140,90,${(seg.fog * 0.85).toFixed(3)})`;
+    g.fillStyle = `rgba(${palette.fog},${(seg.fog * 0.85).toFixed(3)})`;
     g.fillRect(0, p2.y, W, p1.y - p2.y);
   }
 }
 
 // World widths (in road units) for each roadside sprite kind.
 const SPRITE_W = {
-  palm: 950, lamp: 480, rock: 820, cactus: 560,
+  palm: 950, lamp: 480, rock: 820, cactus: 560, pine: 1050, tower: 1500,
   arrowL: 660, arrowR: 660,
   signGP: 1650, signNitro: 1650, signSunset: 1650, signCoral: 1650,
+  signNeon: 1750, signHarbor: 1750, signAlpine: 1650, signDune: 1650,
   gantry: 5600,
 };
 export const CAR_W = 1180; // rival car width in world units
@@ -87,7 +92,7 @@ function blitSprite(g, img, scale, destX, destY, worldW, clipY, W) {
   g.drawImage(img, 0, 0, img.width, srcH, x, y, destW, destH - clipH);
 }
 
-function renderSpritesAndCars(g, W, seg, sprites, time) {
+function renderSpritesAndCars(g, W, seg, sprites, time, wet) {
   if (seg.p1.camera.z <= CAMERA_DEPTH) return; // behind the camera plane
   const scale = seg.p1.screen.scale;
   for (const spr of seg.sprites) {
@@ -105,6 +110,15 @@ function renderSpritesAndCars(g, W, seg, sprites, time) {
     const w = s * CAR_W * W / 2;
     g.fillStyle = 'rgba(20,8,20,0.35)';
     g.beginPath(); g.ellipse(destX, destY - 2, w * 0.52, w * 0.09, 0, 0, 7); g.fill();
+    if (wet) {
+      // taillight reflections smeared on the wet asphalt
+      const grad = g.createLinearGradient(0, destY, 0, destY + w * 0.5);
+      grad.addColorStop(0, 'rgba(255,60,80,0.4)');
+      grad.addColorStop(1, 'rgba(255,60,80,0)');
+      g.fillStyle = grad;
+      g.fillRect(destX - w * 0.34, destY, w * 0.16, w * 0.5);
+      g.fillRect(destX + w * 0.18, destY, w * 0.16, w * 0.5);
+    }
     blitSprite(g, sprites.cars[car.sprite], s, destX, destY, CAR_W, seg.clip, W);
     if (car.nitroOn) {
       g.fillStyle = 'rgba(120,200,255,0.8)';
@@ -143,12 +157,12 @@ export function renderRoad(g, W, H, track, position, playerX, sprites, time) {
     project(seg.p2, playerX * ROAD_W - x - dx, playerY + CAMERA_H, camZ, W, H);
     x += dx; dx += seg.curve;
     if (seg.p1.camera.z <= CAMERA_DEPTH || seg.p2.screen.y >= seg.p1.screen.y || seg.p2.screen.y >= maxY) continue;
-    renderSegment(g, W, seg);
+    renderSegment(g, W, seg, track.palette, track.weather === 'rain');
     maxY = seg.p1.screen.y;
   }
   for (let i = DRAW_DIST - 1; i > 0; i--) {
     const seg = segments[(base.index + i) % n];
-    renderSpritesAndCars(g, W, seg, sprites, time);
+    renderSpritesAndCars(g, W, seg, sprites, time, track.weather === 'rain');
   }
   return { playerSeg, playerY, playerPct };
 }

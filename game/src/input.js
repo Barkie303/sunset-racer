@@ -6,6 +6,7 @@ export function makeInput(canvas) {
   const input = {
     up: false, down: false, left: false, right: false, nitro: false,
     steerAxis: 0, startPressed: false, pausePressed: false, restartPressed: false,
+    menuLeft: false, menuRight: false, menuUp: false, menuDown: false, cupPressed: false,
   };
   const keys = {};
   const setFromKeys = () => {
@@ -23,6 +24,11 @@ export function makeInput(canvas) {
     if (e.code === 'Enter') input.startPressed = true;
     if (e.code === 'KeyP') input.pausePressed = true;
     if (e.code === 'KeyR') input.restartPressed = true;
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.menuLeft = true;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') input.menuRight = true;
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') input.menuUp = true;
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') input.menuDown = true;
+    if (e.code === 'KeyC') input.cupPressed = true;
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; setFromKeys(); });
 
@@ -52,7 +58,10 @@ export function makeInput(canvas) {
 export function consumePresses(input) {
   const pressed = {
     start: input.startPressed, pause: input.pausePressed, restart: input.restartPressed,
+    menuLeft: input.menuLeft, menuRight: input.menuRight,
+    menuUp: input.menuUp, menuDown: input.menuDown, cup: input.cupPressed,
   };
   input.startPressed = input.pausePressed = input.restartPressed = false;
+  input.menuLeft = input.menuRight = input.menuUp = input.menuDown = input.cupPressed = false;
   return pressed;
 }

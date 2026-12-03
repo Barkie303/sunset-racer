@@ -1,9 +1,12 @@
 // Sunset Racer hand-in program (Node 22, standard library only).
 //
-// The entry is this repository's game/ folder: a static pseudo-3D sunset
-// racing game (game/index.html plus its ES modules, no library, no network
-// request) and the 4 screenshots in screenshots/. This program copies both
-// to /output and writes /output/dossier.json with the kit's vendored
+// The entry is this repository's game/ folder: a static pseudo-3D
+// racing game (game/index.html plus its ES modules, no library, no
+// network request) with 4 tracks (sunset coast, neon night city,
+// rainy alpine pass, desert dunes), 8 stat-driven cars, a garage,
+// a 4-race cup championship and a podium ceremony — plus the 4
+// screenshots in screenshots/. This program copies both to /output
+// and writes /output/dossier.json with the kit's vendored
 // buildDossier, which is what the judge reads.
 //
 // Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
@@ -13,7 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
-const GAME_TITLE = 'Sunset Racer — Coral Coast Grand Prix';
+const GAME_TITLE = 'Sunset Racer GP: 4 Tracks, 8 Cars, 4-Race Cup, Garage, Rain & Night Neon';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 

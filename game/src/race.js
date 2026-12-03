@@ -1,8 +1,8 @@
-// race.js — the race simulation: player physics (acceleration, braking,
-// centrifugal push, drifting, off-road rumble, nitro), seven rival cars
-// with simple AI and mild rubber-banding so the field stays close,
-// collisions, near-miss and slipstream bonuses, lap timing and live
-// positions over a 3-lap race.
+// race.js — the race simulation: player physics shaped by the chosen
+// car's stats (top speed, launch, grip; rain loosens it all),
+// drifting, nitro, seven rival cars with pace/aggression/wet-skill
+// traits and mild rubber-banding, collisions, near-miss and
+// slipstream bonuses, lap splits and live positions over 3 laps.
 
 import { SEG_LEN, findSegment } from './track.js';
 import { CAR_NAMES } from './sprites.js';
@@ -14,19 +14,21 @@ const BRAKING = -MAX_SPEED * 1.1;
 const DECEL = -MAX_SPEED / 6;
 const OFFROAD_LIMIT = MAX_SPEED / 4;
 const OFFROAD_DECEL = -MAX_SPEED / 0.9;
-const CENTRIFUGAL = 0.31;
 export const TOTAL_LAPS = 3;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function makeRace(track) {
+export function makeRace(track, carStats) {
   const race = {
     state: 'countdown',
     countdownT: 3.6,
+    car: carStats || { speed: 88, accel: 86, handling: 90 },
+    playerSprite: 0,
+    weather: track.weather,
     position: 0, playerX: 0, speed: 0, playerDist: 0,
     steerVis: 0, drifting: false, driftSide: 0, driftScore: 0, driftChain: 0,
     offroad: false, nitro: 30, nitroOn: false, shake: 0,
-    lap: 1, lapTime: 0, raceTime: 0, bestLap: 0, lapTimes: [],
+    lap: 1, lapTime: 0, raceTime: 0, bestLap: 0, lastLap: 0, splitDelta: 0, lapTimes: [],
     rank: 8, events: [], messages: [], crashCooldown: 0,
     rivals: [], finishOrder: [], playerFinishTime: 0,
   };
@@ -47,19 +49,31 @@ export function resetRace(race, track) {
   race.speed = 0; race.playerDist = 0;
   race.steerVis = 0; race.drifting = false; race.driftScore = 0; race.driftChain = 0;
   race.offroad = false; race.nitro = 30; race.nitroOn = false; race.shake = 0;
-  race.lap = 1; race.lapTime = 0; race.raceTime = 0; race.bestLap = 0; race.lapTimes = [];
+  race.lap = 1; race.lapTime = 0; race.raceTime = 0; race.bestLap = 0;
+  race.lastLap = 0; race.splitDelta = 0; race.lapTimes = [];
   race.rank = 8; race.events = []; race.messages = []; race.crashCooldown = 0;
   race.finishOrder = []; race.playerFinishTime = 0;
   race.finishT = 0; race.showResults = false;
+  race.weather = track.weather;
   race.rivals = [];
+  // The seven other cars fill the grid; each has a trait: pace factor,
+  // aggression (how little it yields) and wet skill for rainy tracks.
   const factors = [0.995, 0.985, 0.972, 0.958, 0.945, 0.93, 0.915];
+  const traits = [
+    { aggro: 0.9, wet: 0.96 }, { aggro: 0.4, wet: 1.0 }, { aggro: 0.7, wet: 0.98 },
+    { aggro: 1.0, wet: 0.93 }, { aggro: 0.3, wet: 1.02 }, { aggro: 0.6, wet: 0.99 },
+    { aggro: 0.5, wet: 0.97 },
+  ];
+  const sprites = [0, 1, 2, 3, 4, 5, 6, 7].filter((s) => s !== race.playerSprite);
   for (let i = 0; i < 7; i++) {
     const row = Math.floor(i / 2), col = i % 2;
     race.rivals.push({
-      sprite: i + 1, name: CAR_NAMES[i + 1],
+      sprite: sprites[i],
+      name: sprites[i] === 0 ? 'AURELIA' : CAR_NAMES[sprites[i]],
       dist: (7 - i) * SEG_LEN * 2.2, // ahead of the player on the grid
       offset: col ? 0.45 : -0.45,
       speed: 0, maxFactor: factors[i],
+      aggro: traits[i].aggro, wet: traits[i].wet,
       phase: i * 1.7, launchDelay: 0.05 + i * 0.04,
       wasAhead: true, finished: false, finishTime: 0, nitroOn: false,
     });
@@ -87,7 +101,11 @@ function pushMessage(race, text, kind = 'info') {
 function updatePlayer(race, track, input, dt) {
   const seg = findSegment(track, race.position + PLAYER_Z);
   const speedPct = race.speed / MAX_SPEED;
-  const dx = dt * 2.3 * speedPct;
+  // Car stats shape the drive: handling quickens steering and tames
+  // the centrifugal push; rain loosens both.
+  const rain = race.weather === 'rain';
+  const grip = (0.38 - race.car.handling * 0.0016) * (rain ? 1.18 : 1);
+  const dx = dt * (2.0 + race.car.handling * 0.006) * speedPct;
   const startDist = race.playerDist;
 
   // steering
@@ -98,10 +116,11 @@ function updatePlayer(race, track, input, dt) {
   race.playerX += steer * dx;
   race.steerVis += (steer - race.steerVis) * Math.min(1, dt * 10);
   // centrifugal push from the bend
-  race.playerX -= dx * speedPct * seg.curve * CENTRIFUGAL;
+  race.playerX -= dx * speedPct * seg.curve * grip;
 
-  // drifting: hard steering into a fast bend breaks the rear loose
-  const wantDrift = speedPct > 0.52 && Math.abs(steer) > 0.4 &&
+  // drifting: hard steering into a fast bend breaks the rear loose;
+  // in the rain it breaks loose sooner and pays out faster
+  const wantDrift = speedPct > (rain ? 0.44 : 0.52) && Math.abs(steer) > 0.4 &&
     Math.abs(seg.curve) >= 2 && Math.sign(steer) === Math.sign(seg.curve) && !race.offroad;
   if (wantDrift) {
     if (!race.drifting) race.driftChain = 0;
@@ -141,11 +160,13 @@ function updatePlayer(race, track, input, dt) {
     }
   }
 
-  // throttle / brake / nitro
+  // throttle / brake / nitro — top speed and launch come from the car
   race.nitroOn = !!(input.nitro && race.nitro > 0 && race.speed > MAX_SPEED * 0.25);
-  const topSpeed = race.nitroOn ? MAX_SPEED * 1.32 : MAX_SPEED;
+  const carTop = MAX_SPEED * (0.9 + race.car.speed * 0.002);
+  const topSpeed = race.nitroOn ? carTop * 1.3 : carTop;
+  const accel = ACCEL * (0.78 + race.car.accel * 0.004);
   if (race.nitroOn) race.nitro = clamp(race.nitro - dt * 27, 0, 100);
-  if (input.up) race.speed += (race.nitroOn ? ACCEL * 1.7 : ACCEL) * dt;
+  if (input.up) race.speed += (race.nitroOn ? accel * 1.7 : accel) * dt;
   else if (input.down) race.speed += BRAKING * dt;
   else race.speed += DECEL * dt;
   if (race.drifting) race.speed -= MAX_SPEED * 0.06 * dt;
@@ -162,6 +183,8 @@ function updatePlayer(race, track, input, dt) {
   const newLap = lapDist < 0 ? 1 : Math.floor(lapDist / track.trackLength) + 1;
   if (newLap > race.lap && race.state === 'racing') {
     race.lapTimes.push(race.lapTime);
+    race.lastLap = race.lapTime;
+    race.splitDelta = race.bestLap ? race.lapTime - race.bestLap : 0;
     if (!race.bestLap || race.lapTime < race.bestLap) race.bestLap = race.lapTime;
     race.lapTime = 0;
     race.lap = newLap;
@@ -179,8 +202,10 @@ function updateRivals(race, track, dt) {
     if (race.raceTime < r.launchDelay) continue;
     const z = race.position - race.playerDist + r.dist + PLAYER_Z;
     const seg = findSegment(track, z + SEG_LEN * 6);
-    // brake for bends ahead, keep the field close with gentle rubber-banding
+    // brake for bends ahead, keep the field close with gentle rubber-banding;
+    // wet-skill traits spread the field out on rainy tracks
     let target = MAX_SPEED * r.maxFactor * (1 - Math.min(0.34, Math.abs(seg.curve) * 0.042));
+    if (race.weather === 'rain') target *= r.wet;
     const gap = r.dist - race.playerDist;
     if (gap > 4000) target *= 0.95;
     else if (gap < -7000) target *= 1.035;
@@ -189,10 +214,10 @@ function updateRivals(race, track, dt) {
     const accel = r.speed < target ? ACCEL * 0.82 : BRAKING * 0.55;
     r.speed = clamp(r.speed + accel * dt, 0, MAX_SPEED * 1.1);
     r.dist += r.speed * dt;
-    // wander the racing line; yield a little when the player is alongside
+    // wander the racing line; aggressive rivals yield less when alongside
     let want = Math.sin(race.raceTime * 0.45 + r.phase) * 0.5 + seg.curve * 0.05;
     if (Math.abs(gap) < 900 && Math.abs(r.offset - race.playerX) < 0.45)
-      want = race.playerX + (r.offset >= race.playerX ? 0.7 : -0.7);
+      want = race.playerX + (r.offset >= race.playerX ? 1 : -1) * (0.85 - r.aggro * 0.35);
     r.offset += clamp(want - r.offset, -dt * 0.9, dt * 0.9);
     r.offset = clamp(r.offset, -0.85, 0.85);
     if (r.dist - race.gridDist >= TOTAL_LAPS * track.trackLength) {
@@ -252,7 +277,7 @@ export function standings(race) {
     time: r.finished ? r.finishTime : 0, dist: r.dist, isPlayer: false,
   }));
   rows.push({
-    name: 'YOU', sprite: 0,
+    name: 'YOU', sprite: race.playerSprite,
     time: race.playerFinishTime || 0, dist: race.playerDist, isPlayer: true,
   });
   rows.sort((a, b) => {

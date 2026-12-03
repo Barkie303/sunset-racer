@@ -1,9 +1,10 @@
-// hud.js — everything drawn over the road: speedometer, lap and position
-// panels, the live minimap, nitro meter, center banners, countdown
-// lights, the title screen and the results table. Panels sit at the
-// screen edges so the road stays clear.
+// hud.js — everything drawn over the road: speedometer, lap/split and
+// position panels, the live 8-car position tower with gaps, the
+// minimap, nitro meter, center banners, countdown lights, the title
+// screen and the results table. Panels sit at the screen edges so the
+// road stays clear.
 
-import { TOTAL_LAPS } from './race.js';
+import { TOTAL_LAPS, MAX_SPEED } from './race.js';
 import { CAR_NAMES } from './sprites.js';
 
 const GOLD = '#ffd23e';
@@ -81,18 +82,24 @@ function drawMinimap(g, W, track, race) {
   for (const r of race.rivals) dot(r.dist - race.gridDist, '#ff8a7a', 3.4);
   dot(race.playerDist - race.gridDist, '#6ec8ff', 5);
   g.fillStyle = GOLD; g.font = '800 12px system-ui, sans-serif'; g.textAlign = 'left';
-  g.fillText('CORAL COAST', x + 12, y + h - 8);
+  g.fillText(track.name, x + 12, y + h - 8);
 }
 
 function drawRacePanels(g, W, race) {
-  // lap + times, top-left
-  panel(g, 16, 16, 238, 96);
+  // lap + times + last-lap split, top-left
+  panel(g, 16, 16, 238, 118);
   g.textAlign = 'left';
   g.fillStyle = GOLD; g.font = '900 34px system-ui, sans-serif';
   g.fillText(`LAP ${Math.min(race.lap, TOTAL_LAPS)}/${TOTAL_LAPS}`, 30, 56);
   g.fillStyle = INK; g.font = '700 17px system-ui, sans-serif';
   g.fillText(`TIME ${formatTime(race.raceTime)}`, 30, 84);
   g.fillText(`BEST ${race.bestLap ? formatTime(race.bestLap) : '--:--.-'}`, 30, 104);
+  if (race.lastLap) {
+    const d = race.splitDelta;
+    g.fillStyle = d <= 0 ? '#4ade80' : '#f87171';
+    g.font = '800 15px system-ui, sans-serif';
+    g.fillText(`LAST ${formatTime(race.lastLap)} (${d <= 0 ? '-' : '+'}${Math.abs(d).toFixed(1)})`, 30, 126);
+  }
   // position, top-center
   panel(g, W / 2 - 86, 16, 172, 66);
   g.textAlign = 'center';
@@ -119,6 +126,32 @@ function drawRacePanels(g, W, race) {
   }
   g.fillStyle = INK; g.font = '700 12px system-ui, sans-serif';
   g.fillText('SHIFT to boost · drift & near-miss to charge', 30, 720 - 24);
+}
+
+// Live position tower: all 8 cars in running order with the gap to
+// the leader, down the left edge under the lap panel.
+function drawTower(g, race) {
+  const rows = race.rivals.map((r) => ({ name: r.name, dist: r.dist, isPlayer: false }));
+  rows.push({ name: 'YOU', dist: race.playerDist, isPlayer: true });
+  rows.sort((a, b) => b.dist - a.dist);
+  const lead = rows[0].dist;
+  panel(g, 16, 146, 212, 34 + rows.length * 24);
+  g.textAlign = 'left'; g.fillStyle = GOLD; g.font = '900 14px system-ui, sans-serif';
+  g.fillText('POSITIONS', 28, 168);
+  rows.forEach((r, i) => {
+    const y = 192 + i * 24;
+    if (r.isPlayer) {
+      g.fillStyle = 'rgba(110,200,255,0.25)';
+      g.beginPath(); g.roundRect(22, y - 16, 200, 21, 5); g.fill();
+    }
+    g.fillStyle = r.isPlayer ? '#9fe8ff' : INK;
+    g.font = '800 14px system-ui, sans-serif';
+    g.fillText(`${i + 1} ${r.name}`, 28, y);
+    g.textAlign = 'right';
+    const gap = (lead - r.dist) / (MAX_SPEED * 0.7);
+    g.fillText(i === 0 ? 'LEADER' : `+${gap.toFixed(1)}`, 216, y);
+    g.textAlign = 'left';
+  });
 }
 
 function drawBanners(g, W, race) {
@@ -161,6 +194,7 @@ function drawCountdown(g, W, race) {
 
 export function drawHud(g, W, H, track, race, kmh) {
   drawRacePanels(g, W, race);
+  drawTower(g, race);
   drawMinimap(g, W, track, race);
   drawSpeedometer(g, W, H, kmh, race.nitroOn);
   if (race.state === 'countdown') drawCountdown(g, W, race);
@@ -174,12 +208,12 @@ export function drawTitle(g, W, H, time, sprites) {
   g.fillStyle = GOLD;
   g.font = '900 92px system-ui, sans-serif';
   g.shadowColor = 'rgba(232,93,79,0.8)'; g.shadowBlur = 26;
-  g.fillText('SUNSET RACER', W / 2, 208);
+  g.fillText('SUNSET RACER GP', W / 2, 208);
   g.shadowBlur = 0;
   g.fillStyle = INK; g.font = '800 30px system-ui, sans-serif';
-  g.fillText('CORAL COAST GRAND PRIX', W / 2, 252);
+  g.fillText('4 TRACKS · 8 CARS · 4-RACE CUP', W / 2, 252);
   g.font = '600 20px system-ui, sans-serif';
-  g.fillText('3 laps · 8 cars · drift the hairpin, nitro the palm avenue', W / 2, 292);
+  g.fillText('Sunset coast, neon night city, rainy alpine pass, desert dunes', W / 2, 292);
   // a row of the field under the title
   for (let i = 0; i < 8; i++) {
     const img = sprites.cars[i];
@@ -189,11 +223,11 @@ export function drawTitle(g, W, H, time, sprites) {
   const blink = Math.sin(time * 3.4) > -0.25;
   if (blink) {
     g.fillStyle = GOLD; g.font = '900 32px system-ui, sans-serif';
-    g.fillText('PRESS ENTER TO RACE', W / 2, 492);
+    g.fillText('PRESS ENTER — GARAGE', W / 2, 492);
   }
   g.fillStyle = INK; g.font = '600 18px system-ui, sans-serif';
-  g.fillText('Arrows / WASD drive · SHIFT nitro · mouse steers · P pause · R restart', W / 2, 540);
-  g.fillText('Brake early for the hairpin. Drift and near-misses charge your nitro.', W / 2, 570);
+  g.fillText('Pick your car and track, or run the 4-race cup for the trophy.', W / 2, 540);
+  g.fillText('Arrows / WASD drive · SHIFT nitro · mouse steers · P pause · R restart', W / 2, 570);
 }
 
 export function drawResults(g, W, H, rows) {
