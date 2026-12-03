@@ -80,6 +80,7 @@ function drawMinimap(g, W, track, race) {
     g.beginPath(); g.arc(px(p), pz(p), r, 0, 7); g.fill();
   };
   for (const r of race.rivals) dot(r.dist - race.gridDist, '#ff8a7a', 3.4);
+  if (race.split && race.p2) dot(race.p2.dist - race.gridDist, '#ff7ad9', 5);
   dot(race.playerDist - race.gridDist, '#6ec8ff', 5);
   g.fillStyle = GOLD; g.font = '800 12px system-ui, sans-serif'; g.textAlign = 'left';
   g.fillText(track.name, x + 12, y + h - 8);
@@ -201,6 +202,63 @@ export function drawHud(g, W, H, track, race, kmh) {
   else drawBanners(g, W, race);
 }
 
+// Compact per-viewport HUD for split-screen: position, lap, speed and
+// nitro in the corners, banners centered in the half. `pl` is a plain
+// view of either driver's state.
+export function drawHudCompact(g, W, H, pl, label, color, kmh, countdownT) {
+  panel(g, 12, 10, 210, 64);
+  g.textAlign = 'left';
+  g.fillStyle = color; g.font = '900 17px system-ui, sans-serif';
+  g.fillText(label, 24, 34);
+  g.fillStyle = GOLD; g.font = '900 30px system-ui, sans-serif';
+  g.fillText(`P${pl.rank}`, 24, 66);
+  g.fillStyle = INK; g.font = '800 17px system-ui, sans-serif';
+  g.fillText(`LAP ${Math.min(pl.lap, TOTAL_LAPS)}/${TOTAL_LAPS}`, 96, 66);
+  panel(g, W - 222, 10, 210, 64);
+  g.textAlign = 'right';
+  g.fillStyle = INK; g.font = '900 32px system-ui, sans-serif';
+  g.fillText(`${Math.round(kmh)}`, W - 76, 52);
+  g.fillStyle = GOLD; g.font = '700 13px system-ui, sans-serif';
+  g.fillText('km/h', W - 24, 52);
+  g.fillStyle = 'rgba(255,246,232,0.16)';
+  g.beginPath(); g.roundRect(W - 210, 58, 186, 9, 5); g.fill();
+  if (pl.nitro > 1) {
+    g.fillStyle = pl.nitroOn ? '#c9f4ff' : '#6ec8ff';
+    g.beginPath(); g.roundRect(W - 210, 58, 186 * pl.nitro / 100, 9, 5); g.fill();
+  }
+  g.textAlign = 'center';
+  let y = 118;
+  for (const m of pl.messages) {
+    const fade = Math.min(1, m.t * 6, (m.ttl - m.t) * 3);
+    g.globalAlpha = Math.max(0, fade);
+    g.font = m.kind === 'big' ? '900 42px system-ui, sans-serif' : '900 22px system-ui, sans-serif';
+    g.fillStyle = m.kind === 'big' ? GOLD : '#9fe8ff';
+    g.shadowColor = 'rgba(0,0,0,0.55)'; g.shadowBlur = 8;
+    g.fillText(m.text, W / 2, y);
+    g.shadowBlur = 0;
+    y += m.kind === 'big' ? 50 : 30;
+  }
+  g.globalAlpha = 1;
+  if (countdownT > 0) {
+    g.fillStyle = GOLD; g.font = '900 54px system-ui, sans-serif';
+    g.fillText(String(Math.ceil(countdownT)), W / 2, H / 2 - 30);
+  }
+}
+
+// Slow-motion finish replay dressing: letterbox bars and a replay tag.
+export function drawReplayBanner(g, W, H, place) {
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, W, 46); g.fillRect(0, H - 46, W, 46);
+  g.textAlign = 'left';
+  g.fillStyle = '#ff2a3c'; g.font = '900 22px system-ui, sans-serif';
+  g.fillText('● REPLAY', 24, 32);
+  g.fillStyle = INK; g.font = '800 18px system-ui, sans-serif';
+  g.fillText('PHOTO FINISH — SLOW-MO ×0.35', 168, 32);
+  g.textAlign = 'right';
+  g.fillStyle = GOLD; g.font = '900 22px system-ui, sans-serif';
+  g.fillText(place ? `P${place}` : '', W - 24, 32);
+}
+
 export function drawTitle(g, W, H, time, sprites) {
   g.fillStyle = 'rgba(18,6,32,0.42)';
   g.fillRect(0, 0, W, H);
@@ -211,9 +269,9 @@ export function drawTitle(g, W, H, time, sprites) {
   g.fillText('SUNSET RACER GP', W / 2, 208);
   g.shadowBlur = 0;
   g.fillStyle = INK; g.font = '800 30px system-ui, sans-serif';
-  g.fillText('4 TRACKS · 8 CARS · 4-RACE CUP', W / 2, 252);
+  g.fillText('6 TRACKS · 8 CARS · SPLIT-SCREEN 2P · CAREER', W / 2, 252);
   g.font = '600 20px system-ui, sans-serif';
-  g.fillText('Sunset coast, neon night city, rainy alpine pass, desert dunes', W / 2, 292);
+  g.fillText('Sunset coast, neon city, rain pass, dunes, aurora glacier, ember canyon', W / 2, 292);
   // a row of the field under the title
   for (let i = 0; i < 8; i++) {
     const img = sprites.cars[i];
@@ -226,8 +284,8 @@ export function drawTitle(g, W, H, time, sprites) {
     g.fillText('PRESS ENTER — GARAGE', W / 2, 492);
   }
   g.fillStyle = INK; g.font = '600 18px system-ui, sans-serif';
-  g.fillText('Pick your car and track, or run the 4-race cup for the trophy.', W / 2, 540);
-  g.fillText('Arrows / WASD drive · SHIFT nitro · mouse steers · P pause · R restart', W / 2, 570);
+  g.fillText('Single race, 6-race cup, split-screen 2P, or chase stars in Career.', W / 2, 540);
+  g.fillText('Arrows / WASD drive · SHIFT nitro · P2: WASD + F · P pause · R restart', W / 2, 570);
 }
 
 export function drawResults(g, W, H, rows) {
@@ -242,10 +300,13 @@ export function drawResults(g, W, H, rows) {
     if (r.isPlayer) {
       g.fillStyle = 'rgba(110,200,255,0.22)';
       g.beginPath(); g.roundRect(x + 14, ry - 26, w - 28, 36, 8); g.fill();
+    } else if (r.isP2) {
+      g.fillStyle = 'rgba(255,122,217,0.2)';
+      g.beginPath(); g.roundRect(x + 14, ry - 26, w - 28, 36, 8); g.fill();
     }
-    g.fillStyle = r.isPlayer ? '#9fe8ff' : INK;
+    g.fillStyle = r.isPlayer ? '#9fe8ff' : r.isP2 ? '#ffb3e6' : INK;
     g.textAlign = 'left';
-    g.fillText(`${i + 1}. ${CAR_NAMES[r.sprite]}`, x + 34, ry);
+    g.fillText(`${i + 1}. ${r.isP2 ? 'P2' : CAR_NAMES[r.sprite]}`, x + 34, ry);
     g.textAlign = 'right';
     g.fillText(r.time ? formatTime(r.time) : 'running', x + w - 34, ry);
   });

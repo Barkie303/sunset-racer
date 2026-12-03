@@ -92,6 +92,11 @@ function dressRoadside(segments, rng, props) {
   for (let i = 0; i < 10; i++)
     at(40 + i * 71, signs[i % signs.length], i % 2 ? 2.6 : -2.6, 1.15);
   at(2, 'gantry', 0, 1); // start/finish gantry spans the road
+  // grandstands pack the start/finish straight on every circuit
+  for (const i of [n - 4, n - 2, 0, 3, 6]) {
+    at(i, 'stand', -2.9, 1.25);
+    at(i + 1, 'stand', 2.9, 1.25);
+  }
 }
 
 // Minimap outline: integrate heading from segment curves, then spread the

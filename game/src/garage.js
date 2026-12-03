@@ -87,7 +87,12 @@ function drawTrackShape(g, track, x, y, w, h, color) {
 }
 
 // The garage: selected car big on a lit platform, stats at right,
-// 8-car strip along the bottom, 4 track cards up top, mode toggle.
+// 8-car strip along the bottom, 6 track cards up top, mode toggle.
+export const MODES = ['single', 'cup', 'split', 'career'];
+export const MODE_LABELS = {
+  single: 'SINGLE RACE', cup: '6-RACE CUP', split: 'SPLIT-SCREEN 2P', career: 'CAREER',
+};
+
 export function drawGarage(g, W, H, sel, tracks, sprites, time) {
   g.fillStyle = '#12081f'; g.fillRect(0, 0, W, H);
   const glow = g.createRadialGradient(W * 0.34, H * 0.52, 40, W * 0.34, H * 0.52, 430);
@@ -98,21 +103,29 @@ export function drawGarage(g, W, H, sel, tracks, sprites, time) {
   g.fillStyle = GOLD; g.font = '900 44px system-ui, sans-serif';
   g.fillText('GARAGE', 36, 58);
   g.fillStyle = INK; g.font = '700 17px system-ui, sans-serif';
-  g.fillText(sel.cup ? 'MODE: 4-RACE CUP (C to switch)' : 'MODE: SINGLE RACE (C for cup)', 38, 86);
+  g.fillText(`MODE: ${MODE_LABELS[sel.mode]} (C to switch)`, 38, 86);
   g.fillStyle = GOLD; g.font = '900 19px system-ui, sans-serif';
   g.fillText('← → CAR · ↑ ↓ TRACK · ENTER RACE', 38, 116);
-  // track cards (top right): outline, name, weather tag
+  if (sel.mode === 'split') {
+    g.fillStyle = '#ff7ad9'; g.font = '800 16px system-ui, sans-serif';
+    g.fillText(`P1 arrows+SHIFT · P2 WASD+F drives ${CARS[(sel.car + 3) % 8].model}`, 38, 142);
+  } else if (sel.mode === 'career') {
+    g.fillStyle = '#4ade80'; g.font = '800 16px system-ui, sans-serif';
+    g.fillText('ENTER opens the career map — win stars, unlock cars & tracks', 38, 142);
+  }
+  // track cards (top right): 3x2 grid, outline, name, weather tag
   tracks.forEach((tr, i) => {
-    const x = 700 + (i % 2) * 278, y = 26 + Math.floor(i / 2) * 118;
-    const active = sel.cup ? i === 0 : i === sel.track;
-    panel(g, x, y, 262, 106);
-    if (active) { g.strokeStyle = GOLD; g.lineWidth = 3; g.beginPath(); g.roundRect(x, y, 262, 106, 14); g.stroke(); }
-    drawTrackShape(g, tr, x + 8, y + 8, 112, 90, active ? GOLD : '#cbd5e1');
-    g.fillStyle = active ? GOLD : INK; g.font = '900 17px system-ui, sans-serif';
-    g.fillText(tr.def.name, x + 126, y + 38);
-    g.fillStyle = INK; g.font = '600 12px system-ui, sans-serif';
-    g.fillText(tr.def.sub, x + 126, y + 60);
-    g.fillText(tr.def.weather === 'rain' ? 'RAIN · wet grip' : tr.def.sky === 'night' ? 'NIGHT · neon' : 'DRY', x + 126, y + 82);
+    const x = 688 + (i % 3) * 186, y = 22 + Math.floor(i / 3) * 128;
+    const active = sel.mode === 'cup' ? i === 0 : i === sel.track;
+    panel(g, x, y, 176, 118);
+    if (active) { g.strokeStyle = GOLD; g.lineWidth = 3; g.beginPath(); g.roundRect(x, y, 176, 118, 14); g.stroke(); }
+    drawTrackShape(g, tr, x + 10, y + 8, 156, 58, active ? GOLD : '#cbd5e1');
+    g.fillStyle = active ? GOLD : INK; g.font = '900 15px system-ui, sans-serif'; g.textAlign = 'left';
+    g.fillText(tr.def.name, x + 12, y + 90);
+    g.fillStyle = INK; g.font = '600 11px system-ui, sans-serif';
+    g.fillText(tr.def.weather === 'rain' ? 'RAIN · wet grip'
+      : tr.def.weather === 'snow' ? 'SNOW · ice grip'
+      : tr.def.sky === 'night' ? 'NIGHT · neon' : 'DRY', x + 12, y + 108);
   });
   // selected car on its platform
   const car = CARS[sel.car];
@@ -158,7 +171,7 @@ export function drawCupStandings(g, W, H, rows, cup, tracks) {
   g.textAlign = 'center'; g.fillStyle = GOLD; g.font = '900 36px system-ui, sans-serif';
   g.fillText('CUP STANDINGS', W / 2, y + 52);
   g.fillStyle = INK; g.font = '700 17px system-ui, sans-serif';
-  g.fillText(`After round ${cup.round} of 4`, W / 2, y + 80);
+  g.fillText(`After round ${cup.round} of 6`, W / 2, y + 80);
   rows.forEach((r, i) => {
     const ry = y + 122 + i * 44;
     if (r.isPlayer) {
@@ -216,4 +229,114 @@ export function drawPodium(g, W, H, rows, sprites, time, champion) {
   g.fillText(rest, W / 2, baseY + 44);
   g.fillStyle = GOLD; g.font = '900 22px system-ui, sans-serif';
   g.fillText('ENTER — back to garage', W / 2, baseY + 88);
+}
+
+// ---- career mode ------------------------------------------------------
+// Six stops on a winding map. Podium finishes earn stars (1st=3, 2nd=2,
+// 3rd=1); a star on one stop unlocks the next, and total stars unlock
+// cars. Progress persists in localStorage between visits.
+
+export const CAR_UNLOCK_STARS = [0, 9, 3, 12, 15, 0, 6, 18];
+
+export function makeCareer() {
+  const fresh = { stars: [0, 0, 0, 0, 0, 0], node: 0 };
+  try {
+    const saved = JSON.parse(localStorage.getItem('sunset-career-v3') || 'null');
+    if (saved && Array.isArray(saved.stars) && saved.stars.length === 6) return saved;
+  } catch { /* storage unavailable: play the session fresh */ }
+  return fresh;
+}
+
+export function saveCareer(career) {
+  try { localStorage.setItem('sunset-career-v3', JSON.stringify(career)); } catch { /* ignore */ }
+}
+
+export const careerTotalStars = (career) => career.stars.reduce((a, b) => a + b, 0);
+export const trackUnlocked = (career, i) => i === 0 || career.stars[i - 1] > 0;
+export const carUnlocked = (career, i) => careerTotalStars(career) >= CAR_UNLOCK_STARS[i];
+
+// Award stars for a career finish; returns the stars earned (0-3).
+export function careerAward(career, trackIndex, place) {
+  const earned = place === 1 ? 3 : place === 2 ? 2 : place === 3 ? 1 : 0;
+  if (earned > career.stars[trackIndex]) career.stars[trackIndex] = earned;
+  saveCareer(career);
+  return earned;
+}
+
+function drawStars(g, x, y, n, size = 20) {
+  g.font = `900 ${size}px system-ui, sans-serif`;
+  g.textAlign = 'center';
+  for (let i = 0; i < 3; i++) {
+    g.fillStyle = i < n ? GOLD : 'rgba(255,246,232,0.25)';
+    g.fillText('★', x + (i - 1) * (size + 4), y);
+  }
+}
+
+// The career map: a sunset road winding through the six stops, stars
+// under each, locks on the ones still shut, car unlocks along the bottom.
+export function drawCareerMap(g, W, H, career, tracks, sprites, time) {
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#2a1454'); sky.addColorStop(0.6, '#7a2a6e'); sky.addColorStop(1, '#e85d4f');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#ffe9b0';
+  g.beginPath(); g.arc(W * 0.82, 120, 40, 0, 7); g.fill();
+  g.textAlign = 'left';
+  g.fillStyle = GOLD; g.font = '900 46px system-ui, sans-serif';
+  g.fillText('CAREER', 36, 62);
+  g.fillStyle = INK; g.font = '800 22px system-ui, sans-serif';
+  g.fillText(`${careerTotalStars(career)} / 18 ★`, 250, 62);
+  g.font = '600 16px system-ui, sans-serif';
+  g.fillText('Podium finishes earn stars · a star unlocks the next stop · stars unlock cars', 38, 92);
+  const nodes = [
+    [170, 512], [360, 352], [560, 472], [730, 312], [930, 458], [1110, 292],
+  ];
+  g.strokeStyle = 'rgba(255,246,232,0.5)'; g.lineWidth = 7; g.lineJoin = 'round';
+  g.setLineDash([16, 12]);
+  g.beginPath();
+  nodes.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.stroke(); g.setLineDash([]);
+  tracks.forEach((tr, i) => {
+    const [x, y] = nodes[i];
+    const unlocked = trackUnlocked(career, i);
+    const selected = career.node === i;
+    panel(g, x - 88, y - 74, 176, 148);
+    if (selected) {
+      g.strokeStyle = GOLD; g.lineWidth = 3.5;
+      g.beginPath(); g.roundRect(x - 88, y - 74, 176, 148, 14); g.stroke();
+    }
+    if (unlocked) {
+      drawTrackShape(g, tr, x - 66, y - 66, 132, 62, selected ? GOLD : '#cbd5e1');
+    } else {
+      g.fillStyle = 'rgba(255,246,232,0.35)';
+      g.font = '900 34px system-ui, sans-serif'; g.textAlign = 'center';
+      g.fillText('🔒', x, y - 22);
+    }
+    g.fillStyle = unlocked ? (selected ? GOLD : INK) : 'rgba(255,246,232,0.45)';
+    g.font = '900 15px system-ui, sans-serif'; g.textAlign = 'center';
+    g.fillText(tr.def.name, x, y + 22);
+    drawStars(g, x, y + 50, career.stars[i], 19);
+    g.font = '700 12px system-ui, sans-serif'; g.fillStyle = INK;
+    g.fillText(unlocked ? tr.def.sub : 'earn a star before', x, y + 68);
+  });
+  // car unlock row
+  panel(g, 36, 596, W - 72, 104);
+  g.textAlign = 'left'; g.fillStyle = GOLD; g.font = '900 16px system-ui, sans-serif';
+  g.fillText('CAREER CARS', 56, 624);
+  CARS.forEach((c, i) => {
+    const x = 62 + i * 148, y = 630;
+    const open = carUnlocked(career, i);
+    g.globalAlpha = open ? 1 : 0.3;
+    const im = sprites.cars[i];
+    g.drawImage(im, x, y, 120, 120 * im.height / im.width);
+    g.globalAlpha = 1;
+    g.fillStyle = open ? INK : 'rgba(255,246,232,0.5)';
+    g.font = '800 11px system-ui, sans-serif'; g.textAlign = 'center';
+    g.fillText(open ? c.model : `${CAR_UNLOCK_STARS[i]}★`, x + 60, y + 60);
+  });
+  g.textAlign = 'center'; g.fillStyle = GOLD; g.font = '900 19px system-ui, sans-serif';
+  const sel = tracks[career.node];
+  g.fillText(trackUnlocked(career, career.node)
+    ? `← → STOP · ENTER RACE ${sel.def.name} · B GARAGE`
+    : '← → STOP · LOCKED — podium the stop before · B GARAGE', W / 2, 584);
+  void time;
 }

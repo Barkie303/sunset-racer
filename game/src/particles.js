@@ -3,7 +3,7 @@
 // Everything is pooled in one array; emitters are called from the race
 // update, drawing happens after the road and cars.
 
-const MAX = 420;
+const MAX = 760;
 
 export function makeParticles() {
   return { list: [], confetti: [] };
@@ -62,14 +62,47 @@ export function burstConfetti(p, W, rng) {
   }
 }
 
-export function updateParticles(p, dt) {
+const FW_COLORS = ['#ffd23e', '#ff5fa2', '#6ec8ff', '#4ade80', '#fb923c', '#e879f9'];
+
+// Fireworks: rockets climb from the finish straight and burst into
+// colored embers that rain down under gravity.
+export function launchFireworks(p, W, rng, count = 3) {
+  for (let i = 0; i < count; i++) {
+    push(p, {
+      kind: 'rocket', x: W * (0.2 + rng() * 0.6), y: 700,
+      vx: (rng() - 0.5) * 60, vy: -(620 + rng() * 300),
+      life: 0, ttl: 0.7 + rng() * 0.4, size: 3.4,
+      color: FW_COLORS[Math.floor(rng() * FW_COLORS.length)],
+    });
+  }
+}
+
+function burstFirework(p, x, y, color, rng) {
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2 + rng() * 0.2;
+    const v = 140 + rng() * 280;
+    push(p, {
+      kind: 'ember', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+      life: 0, ttl: 1.1 + rng() * 0.9, size: 2.6 + rng() * 2.6, color,
+    });
+  }
+}
+
+export function updateParticles(p, dt, rng) {
+  const born = [];
   for (const it of p.list) {
     it.life += dt;
     it.x += it.vx * dt; it.y += it.vy * dt;
-    if (it.kind === 'spark') it.vy += 620 * dt;
+    if (it.kind === 'spark' || it.kind === 'ember') it.vy += 620 * dt;
+    if (it.kind === 'ember') { it.vx *= 0.985; it.vy *= 0.99; }
+    if (it.kind === 'rocket') {
+      it.vy += 300 * dt;
+      if (it.life >= it.ttl) born.push(it);
+    }
     if (it.kind === 'smoke' || it.kind === 'dust') { it.size += 46 * dt; it.vx *= 0.98; }
   }
   p.list = p.list.filter((it) => it.life < it.ttl);
+  for (const r of born) burstFirework(p, r.x, r.y, r.color, rng || Math.random);
   for (const cf of p.confetti) {
     cf.life += dt;
     cf.x += cf.vx * dt + Math.sin(cf.life * 5 + cf.rot) * 40 * dt;
@@ -98,6 +131,19 @@ export function drawParticles(g, p) {
       g.lineTo(it.x + it.size / 2, it.y);
       g.lineTo(it.x, it.y + it.size * 2.1);
       g.closePath(); g.fill();
+    } else if (it.kind === 'rocket') {
+      g.fillStyle = '#ffe9b0';
+      g.shadowColor = '#ffd23e'; g.shadowBlur = 12;
+      g.beginPath(); g.arc(it.x, it.y, it.size, 0, 7); g.fill();
+      g.shadowBlur = 0;
+      g.strokeStyle = 'rgba(255,220,150,0.5)'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(it.x, it.y + 4); g.lineTo(it.x - it.vx * 0.05, it.y + 26); g.stroke();
+    } else if (it.kind === 'ember') {
+      g.globalAlpha = Math.max(0, t);
+      g.fillStyle = it.color;
+      g.shadowColor = it.color; g.shadowBlur = 8;
+      g.beginPath(); g.arc(it.x, it.y, it.size, 0, 7); g.fill();
+      g.shadowBlur = 0; g.globalAlpha = 1;
     }
   }
   for (const cf of p.confetti) {

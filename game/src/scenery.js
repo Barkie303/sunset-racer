@@ -94,7 +94,32 @@ const THEMES = {
     far: '#b45309', cityBody: '#92400e', cityWin: '#fef3c7', near: '#78350f',
     cloud: 'rgba(255,255,255,0.5)', sun: 'noon', horizon: '#f59e0b',
   },
+  arctic: {
+    stops: [[0, '#0b1e3a'], [0.45, '#1d4e6e'], [0.75, '#5fb8c9'], [1, '#cdeffd']],
+    far: '#9fc6dd', cityBody: '#7fb2cc', cityWin: '#e0f2fe', near: '#dceef8',
+    cloud: 'rgba(220,240,255,0.3)', sun: 'aurora', horizon: '#7dd3fc',
+  },
+  canyon: {
+    stops: [[0, '#2d0a31'], [0.4, '#7c1d4e'], [0.7, '#d94f30'], [1, '#ff9a3d']],
+    far: '#8a3b2e', cityBody: '#6e2a22', cityWin: '#ffd98a', near: '#4a1f18',
+    cloud: 'rgba(255,170,110,0.3)', sun: 'sun', horizon: '#fb923c',
+  },
 };
+
+// Flat-top mesa silhouettes for the canyon backdrop.
+function mesaLayer(width, rng, color) {
+  const [c, g] = canvas(width, 200);
+  g.fillStyle = color;
+  let x = -20;
+  while (x < width) {
+    const w = 130 + rng() * 220, h = 60 + rng() * 90, slope = 18 + rng() * 26;
+    g.beginPath();
+    g.moveTo(x, 200); g.lineTo(x + slope, 200 - h); g.lineTo(x + w - slope, 200 - h);
+    g.lineTo(x + w, 200); g.closePath(); g.fill();
+    x += w + 10 + rng() * 50;
+  }
+  return c;
+}
 
 export function makeScenery(rng, themeName = 'sunset') {
   const t = THEMES[themeName] || THEMES.sunset;
@@ -104,8 +129,10 @@ export function makeScenery(rng, themeName = 'sunset') {
     city: cityLayer(1600, rng, t.cityBody, t.cityWin, themeName === 'night'),
     near: ridgeLayer(1600, 26, 60, t.near, rng),
     clouds: cloudLayer(1600, rng, t.cloud),
-    stars: themeName === 'night' ? starLayer(1600, rng) : null,
-    skyOffset: 0, hillOffset: 0, nearOffset: 0, cloudOffset: 0,
+    clouds2: cloudLayer(1600, rng, t.cloud),
+    mesas: themeName === 'canyon' ? mesaLayer(1600, rng, t.far) : null,
+    stars: (themeName === 'night' || themeName === 'arctic') ? starLayer(1600, rng) : null,
+    skyOffset: 0, hillOffset: 0, nearOffset: 0, cloudOffset: 0, cloud2Offset: 0,
   };
 }
 
@@ -115,6 +142,7 @@ export function scrollScenery(sc, curve, speedPercent, dt) {
   sc.hillOffset += curve * speedPercent * dt * 14;
   sc.nearOffset += curve * speedPercent * dt * 30;
   sc.cloudOffset += dt * 2.2;
+  sc.cloud2Offset += dt * 5.5;
 }
 
 function drawLayer(g, img, offset, y, W) {
@@ -144,6 +172,35 @@ export function drawSky(g, sc, W, horizonY, time) {
     g.fillStyle = '#ffd98a';
     g.beginPath(); g.arc(sunX, sunY, 52, 0, 7); g.globalAlpha = 0.35; g.fill();
     g.globalAlpha = 1;
+    // lens flare: ghost circles along the sun-to-center axis
+    const fx = W / 2 - sunX, fy = horizonY * 0.6 - sunY;
+    const ghosts = [[0.35, 16, 'rgba(255,200,120,0.20)'], [0.62, 30, 'rgba(255,150,110,0.14)'],
+      [0.9, 12, 'rgba(160,220,255,0.16)'], [1.25, 44, 'rgba(255,210,150,0.10)']];
+    for (const [t, r, col] of ghosts) {
+      g.fillStyle = col;
+      g.beginPath(); g.arc(sunX + fx * t, sunY + fy * t, r, 0, 7); g.fill();
+    }
+    g.strokeStyle = 'rgba(255,220,160,0.25)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(sunX - 150, sunY); g.lineTo(sunX + 150, sunY); g.stroke();
+  } else if (t.sun === 'aurora') {
+    // aurora ribbons: two sine curtains breathing over the ice
+    for (let band = 0; band < 2; band++) {
+      const baseY = 40 + band * 46, amp = 16 + band * 7;
+      const grad = g.createLinearGradient(0, baseY - 10, 0, baseY + 90);
+      grad.addColorStop(0, band ? 'rgba(125,211,252,0)' : 'rgba(74,222,128,0)');
+      grad.addColorStop(0.35, band ? 'rgba(125,211,252,0.32)' : 'rgba(74,222,128,0.4)');
+      grad.addColorStop(1, 'rgba(74,222,128,0)');
+      g.fillStyle = grad;
+      g.beginPath(); g.moveTo(0, baseY);
+      for (let x = 0; x <= W; x += 32)
+        g.lineTo(x, baseY + Math.sin(x * 0.006 + time * 0.7 + band * 2) * amp);
+      for (let x = W; x >= 0; x -= 32)
+        g.lineTo(x, baseY + 84 + Math.sin(x * 0.006 + time * 0.7 + band * 2) * amp);
+      g.closePath(); g.fill();
+    }
+    const px = W * 0.8, py = 96; // pale polar sun
+    g.fillStyle = 'rgba(240,249,255,0.9)';
+    g.beginPath(); g.arc(px, py, 22, 0, 7); g.fill();
   } else if (t.sun === 'moon') {
     const mx = W * 0.78, my = 84;
     const halo = g.createRadialGradient(mx, my, 8, mx, my, 120);
@@ -164,7 +221,9 @@ export function drawSky(g, sc, W, horizonY, time) {
     g.beginPath(); g.arc(sx, sy, 34, 0, 7); g.fill();
   }
   drawLayer(g, sc.clouds, sc.cloudOffset, 26, W);
+  drawLayer(g, sc.clouds2, sc.cloud2Offset, 64, W);
   drawLayer(g, sc.far, sc.skyOffset, horizonY - 168, W);
+  if (sc.mesas) drawLayer(g, sc.mesas, sc.skyOffset * 1.4, horizonY - 150, W);
   drawLayer(g, sc.city, sc.hillOffset, horizonY - 128, W);
   drawLayer(g, sc.near, sc.nearOffset, horizonY - 74, W);
   // horizon glint band (sea, harbor water, wet mist, heat shimmer)

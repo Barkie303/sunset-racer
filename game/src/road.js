@@ -43,10 +43,10 @@ function renderSegment(g, W, seg, palette, wet) {
   polygon(g, p1.x + p1.w + r1, p1.y, p1.x + p1.w, p1.y, p2.x + p2.w, p2.y, p2.x + p2.w + r2, p2.y, c.rumble);
   polygon(g, p1.x - p1.w, p1.y, p1.x + p1.w, p1.y, p2.x + p2.w, p2.y, p2.x - p2.w, p2.y, c.road);
   if (wet) {
-    // rain-slick asphalt: a pale sheen down the middle of the road
+    // rain-slick or ice-glazed asphalt: a pale sheen down the middle
     const s1 = p1.w * 0.55, s2 = p2.w * 0.55;
     polygon(g, p1.x - s1, p1.y, p1.x + s1, p1.y, p2.x + s2, p2.y, p2.x - s2, p2.y,
-      'rgba(203,225,245,0.16)');
+      wet === 'snow' ? 'rgba(186,230,253,0.3)' : 'rgba(203,225,245,0.16)');
   }
   if (seg.isStart) {
     // checkered start/finish line painted across the asphalt
@@ -74,9 +74,11 @@ function renderSegment(g, W, seg, palette, wet) {
 // World widths (in road units) for each roadside sprite kind.
 const SPRITE_W = {
   palm: 950, lamp: 480, rock: 820, cactus: 560, pine: 1050, tower: 1500,
+  snowpine: 1050, mesa: 2400, stand: 2600,
   arrowL: 660, arrowR: 660,
   signGP: 1650, signNitro: 1650, signSunset: 1650, signCoral: 1650,
   signNeon: 1750, signHarbor: 1750, signAlpine: 1650, signDune: 1650,
+  signGlacier: 1650, signAurora: 1650, signCanyon: 1650, signEmber: 1650,
   gantry: 5600,
 };
 export const CAR_W = 1180; // rival car width in world units
@@ -92,16 +94,19 @@ function blitSprite(g, img, scale, destX, destY, worldW, clipY, W) {
   g.drawImage(img, 0, 0, img.width, srcH, x, y, destW, destH - clipH);
 }
 
-function renderSpritesAndCars(g, W, seg, sprites, time, wet) {
+function renderSpritesAndCars(g, W, seg, sprites, time, wet, hideSprite = -1) {
   if (seg.p1.camera.z <= CAMERA_DEPTH) return; // behind the camera plane
   const scale = seg.p1.screen.scale;
   for (const spr of seg.sprites) {
-    const img = sprites[spr.kind];
+    // grandstand crowd bounces: two painted frames alternate
+    const kind = spr.kind === 'stand' && Math.floor(time * 3) % 2 ? 'stand2' : spr.kind;
+    const img = sprites[kind];
     if (!img) continue;
     const destX = seg.p1.screen.x + scale * spr.offset * ROAD_W * W / 2;
     blitSprite(g, img, scale, destX, seg.p1.screen.y, (SPRITE_W[spr.kind] || 800) * spr.scale, seg.clip, W);
   }
   for (const car of seg.cars) {
+    if (car.sprite === hideSprite) continue; // the viewer's own car (split-screen)
     const pct = car.percent;
     const s = seg.p1.screen.scale + (seg.p2.screen.scale - seg.p1.screen.scale) * pct;
     const destX = (seg.p1.screen.x + (seg.p2.screen.x - seg.p1.screen.x) * pct) + s * car.offset * ROAD_W * W / 2;
@@ -136,8 +141,10 @@ function renderSpritesAndCars(g, W, seg, sprites, time, wet) {
 }
 
 // Full road pass. Returns the player's segment and its vertical position
-// so the caller can place the player car and particles.
-export function renderRoad(g, W, H, track, position, playerX, sprites, time) {
+// so the caller can place the player car and particles. hideSprite skips
+// one car sprite in the road pass (split-screen: each viewport hides its
+// own driver, who is drawn big at the bottom instead).
+export function renderRoad(g, W, H, track, position, playerX, sprites, time, hideSprite = -1) {
   const segments = track.segments;
   const base = findSegment(track, position);
   const basePct = (position % SEG_LEN) / SEG_LEN;
@@ -157,12 +164,12 @@ export function renderRoad(g, W, H, track, position, playerX, sprites, time) {
     project(seg.p2, playerX * ROAD_W - x - dx, playerY + CAMERA_H, camZ, W, H);
     x += dx; dx += seg.curve;
     if (seg.p1.camera.z <= CAMERA_DEPTH || seg.p2.screen.y >= seg.p1.screen.y || seg.p2.screen.y >= maxY) continue;
-    renderSegment(g, W, seg, track.palette, track.weather === 'rain');
+    renderSegment(g, W, seg, track.palette, track.weather === 'clear' ? false : track.weather);
     maxY = seg.p1.screen.y;
   }
   for (let i = DRAW_DIST - 1; i > 0; i--) {
     const seg = segments[(base.index + i) % n];
-    renderSpritesAndCars(g, W, seg, sprites, time, track.weather === 'rain');
+    renderSpritesAndCars(g, W, seg, sprites, time, track.weather === 'rain', hideSprite);
   }
   return { playerSeg, playerY, playerPct };
 }

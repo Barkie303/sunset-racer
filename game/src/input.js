@@ -7,14 +7,23 @@ export function makeInput(canvas) {
     up: false, down: false, left: false, right: false, nitro: false,
     steerAxis: 0, startPressed: false, pausePressed: false, restartPressed: false,
     menuLeft: false, menuRight: false, menuUp: false, menuDown: false, cupPressed: false,
+    backPressed: false, splitMode: false,
+    // player 2 (split-screen): WASD drives, F is nitro
+    p2: { up: false, down: false, left: false, right: false, nitro: false, steerAxis: 0 },
   };
   const keys = {};
   const setFromKeys = () => {
-    input.up = !!(keys.ArrowUp || keys.KeyW);
-    input.down = !!(keys.ArrowDown || keys.KeyS);
-    input.left = !!(keys.ArrowLeft || keys.KeyA);
-    input.right = !!(keys.ArrowRight || keys.KeyD);
+    // P1: arrows always; WASD too in single-player, P2's in split mode
+    input.up = !!(keys.ArrowUp || (!input.splitMode && keys.KeyW));
+    input.down = !!(keys.ArrowDown || (!input.splitMode && keys.KeyS));
+    input.left = !!(keys.ArrowLeft || (!input.splitMode && keys.KeyA));
+    input.right = !!(keys.ArrowRight || (!input.splitMode && keys.KeyD));
     input.nitro = !!(keys.ShiftLeft || keys.ShiftRight || keys.Space);
+    input.p2.up = !!keys.KeyW;
+    input.p2.down = !!keys.KeyS;
+    input.p2.left = !!keys.KeyA;
+    input.p2.right = !!keys.KeyD;
+    input.p2.nitro = !!keys.KeyF;
   };
   window.addEventListener('keydown', (e) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
@@ -29,6 +38,7 @@ export function makeInput(canvas) {
     if (e.code === 'ArrowUp' || e.code === 'KeyW') input.menuUp = true;
     if (e.code === 'ArrowDown' || e.code === 'KeyS') input.menuDown = true;
     if (e.code === 'KeyC') input.cupPressed = true;
+    if (e.code === 'Escape' || e.code === 'KeyB') input.backPressed = true;
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; setFromKeys(); });
 
@@ -60,8 +70,10 @@ export function consumePresses(input) {
     start: input.startPressed, pause: input.pausePressed, restart: input.restartPressed,
     menuLeft: input.menuLeft, menuRight: input.menuRight,
     menuUp: input.menuUp, menuDown: input.menuDown, cup: input.cupPressed,
+    back: input.backPressed,
   };
   input.startPressed = input.pausePressed = input.restartPressed = false;
   input.menuLeft = input.menuRight = input.menuUp = input.menuDown = input.cupPressed = false;
+  input.backPressed = false;
   return pressed;
 }

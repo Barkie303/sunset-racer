@@ -186,6 +186,65 @@ function paintTower() {
   return c;
 }
 
+function paintSnowPine() {
+  const [c, g] = canvas(130, 260);
+  g.fillStyle = '#3a2a1c';
+  g.fillRect(60, 216, 10, 44);
+  const tiers = [[8, 216, 122], [22, 168, 108], [38, 122, 92], [54, 78, 76]];
+  g.fillStyle = '#1b4a5e';
+  for (const [x, y, w] of tiers) {
+    g.beginPath();
+    g.moveTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w / 2, y - 56);
+    g.closePath(); g.fill();
+  }
+  g.fillStyle = '#f4fbff'; // heavy snow load on every tier
+  for (const [x, y, w] of tiers) {
+    g.beginPath();
+    g.moveTo(x + w * 0.3, y - 26); g.lineTo(x + w * 0.7, y - 26); g.lineTo(x + w / 2, y - 56);
+    g.closePath(); g.fill();
+  }
+  return c;
+}
+
+function paintMesa() {
+  const [c, g] = canvas(220, 170);
+  g.fillStyle = '#9a4a2c';
+  g.beginPath();
+  g.moveTo(6, 168); g.lineTo(38, 40); g.lineTo(182, 40); g.lineTo(214, 168);
+  g.closePath(); g.fill();
+  g.fillStyle = '#b85c38';
+  g.fillRect(38, 40, 144, 14);
+  g.fillStyle = 'rgba(70,30,16,0.45)';
+  g.fillRect(30, 84, 160, 8); g.fillRect(24, 118, 172, 8);
+  g.fillStyle = '#ffd9a0';
+  g.fillRect(38, 40, 144, 4);
+  return c;
+}
+
+// Grandstand with a crowd; two frames alternate so the crowd bounces.
+function paintStand(frame) {
+  const [c, g] = canvas(300, 190);
+  g.fillStyle = '#2c123f';
+  g.fillRect(8, 60, 284, 118);
+  g.fillStyle = '#ffd23e';
+  g.fillRect(0, 48, 300, 14);
+  g.fillStyle = '#12081f';
+  g.fillRect(20, 170, 10, 20); g.fillRect(270, 170, 10, 20);
+  const cols = ['#ff5f4d', '#ffd23e', '#6ec8ff', '#f6f2ea', '#ff7ad9', '#4ade80'];
+  for (let row = 0; row < 5; row++)
+    for (let i = 0; i < 26; i++) {
+      const bounce = ((i + row) % 2 === frame) ? -3 : 0;
+      g.fillStyle = cols[(i * 3 + row * 7) % cols.length];
+      g.beginPath();
+      g.arc(22 + i * 10.6, 84 + row * 19 + bounce, 4.2, 0, 7);
+      g.fill();
+    }
+  g.fillStyle = '#f6f2ea'; g.textAlign = 'center';
+  g.font = '900 20px system-ui, sans-serif';
+  g.fillText('SUNSET GP', 150, 40);
+  return c;
+}
+
 function paintGantry() {
   const [c, g] = canvas(640, 200);
   g.fillStyle = '#23232e';
@@ -207,13 +266,17 @@ export function makeSprites() {
     cars: CAR_LIVERIES.map((l) => paintCar(l.body, l.accent, l.variant)),
     palm: paintPalm(),
     pine: paintPine(),
+    snowpine: paintSnowPine(),
+    mesa: paintMesa(),
+    stand: paintStand(0),
+    stand2: paintStand(1),
     tower: paintTower(),
     lamp: paintLamp(),
     rock: paintRock(),
     cactus: paintCactus(),
     arrowL: paintArrow(-1),
     arrowR: paintArrow(1),
-    signGP: paintBillboard('SUNSET GP', '4 TRACKS · 8 CARS', '#12233d', '#ffd23e'),
+    signGP: paintBillboard('SUNSET GP', '6 TRACKS · 8 CARS', '#12233d', '#ffd23e'),
     signNitro: paintBillboard('NITRO+', 'DRIFT TO CHARGE', '#3d1226', '#ff7ad9'),
     signSunset: paintBillboard('SUNSET 66', 'COAST ROAD', '#40200f', '#ffb35c'),
     signCoral: paintBillboard('CORAL', 'BEACH CLUB', '#0d3b33', '#7dffd4'),
@@ -221,6 +284,10 @@ export function makeSprites() {
     signHarbor: paintBillboard('HARBOR', 'PIER 9 GP', '#1e1b4b', '#e879f9'),
     signAlpine: paintBillboard('ALPINE', 'PASS · RAIN', '#1f2937', '#e2e8f0'),
     signDune: paintBillboard('MIRAGE', 'DUNES 300', '#451a03', '#fbbf24'),
+    signGlacier: paintBillboard('GLACIER', 'ICE GP · -4°C', '#0c2a3d', '#7dd3fc'),
+    signAurora: paintBillboard('AURORA', 'NORTHERN LIGHTS', '#0b1e3a', '#4ade80'),
+    signCanyon: paintBillboard('EMBER', 'CANYON GP', '#3d1408', '#fb923c'),
+    signEmber: paintBillboard('RED ROCK', 'SUNSET FINALE', '#2d0a31', '#ffd23e'),
     gantry: paintGantry(),
   };
 }

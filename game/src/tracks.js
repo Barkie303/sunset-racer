@@ -1,8 +1,8 @@
-// tracks.js — the four circuits of Sunset Racer GP, as data. Each track
+// tracks.js — the six circuits of Sunset Racer GP, as data. Each track
 // names its sky theme, weather, road palette, roadside props and a curve
 // program (enter/hold/leave/curve/height tuples) that track.js turns
-// into segments. The cup visits them in order: coast, neon city,
-// rainy mountain pass, desert.
+// into segments. The cup visits them in order: coast, neon city, rainy
+// mountain pass, desert, arctic glacier, ember canyon.
 
 export const TRACKS = [
   {
@@ -78,6 +78,42 @@ export const TRACKS = [
       [28, 28, 28, 0, 0], [20, 20, 20, 4, 4], [20, 20, 20, -4, -4],
       [32, 32, 32, 0, 0], [24, 24, 24, 2, -6], [18, 18, 18, -5, 6],
       [26, 26, 26, 0, 0], [20, 20, 20, 3, 0], [24, 24, 24, 0, 0],
+    ],
+  },
+  {
+    id: 'glacier', name: 'GLACIER RUN', sub: 'Aurora ice circuit',
+    sky: 'arctic', weather: 'snow', seed: 313131,
+    palette: {
+      light: { road: '#77808f', ground: '#e9f2f9', rumble: '#38bdf8', lane: '#f0f9ff' },
+      dark: { road: '#6b7484', ground: '#dbe9f4', rumble: '#f8fafc', lane: '#6b7484' },
+      fog: '205,228,245', horizon: '#7dd3fc',
+    },
+    props: { a: 'snowpine', b: 'snowpine', lamp: true, rock: true, cactus: false,
+      signs: ['signGlacier', 'signAurora', 'signNitro', 'signGP'] },
+    program: [
+      [26, 26, 26, 0, 6], [20, 20, 20, 3, 12], [16, 16, 16, -4, 8],
+      [18, 18, 18, 5, 10], [14, 14, 14, -5, 4], [22, 22, 22, 0, -8],
+      [18, 18, 18, -3, -12], [16, 16, 16, 4, -6], [20, 20, 20, 6, 2],
+      [14, 14, 14, -6, 8], [24, 24, 24, 0, 10], [18, 18, 18, 2, -14],
+      [16, 16, 16, -4, -4], [22, 22, 22, 0, 0],
+    ],
+  },
+  {
+    id: 'canyon', name: 'EMBER CANYON', sub: 'Red-rock sunset finale',
+    sky: 'canyon', weather: 'clear', seed: 606060,
+    palette: {
+      light: { road: '#75605a', ground: '#c1653a', rumble: '#f6f2ea', lane: '#ffe9b0' },
+      dark: { road: '#69554f', ground: '#b45731', rumble: '#7c2d12', lane: '#69554f' },
+      fog: '245,150,90', horizon: '#fb923c',
+    },
+    props: { a: 'mesa', b: 'cactus', lamp: false, rock: true, cactus: true,
+      signs: ['signCanyon', 'signEmber', 'signSunset', 'signGP'] },
+    program: [
+      [30, 30, 30, 0, 0], [22, 22, 22, 2, 8], [16, 16, 16, -3, 4],
+      [24, 24, 24, 0, -6], [18, 18, 18, 4, 6], [14, 14, 14, -5, -2],
+      [20, 20, 20, 6, 10], [16, 16, 16, -4, -10], [26, 26, 26, 0, 0],
+      [18, 18, 18, 3, 12], [14, 14, 14, -6, -6], [22, 22, 22, 0, -8],
+      [20, 20, 20, 5, 4], [24, 24, 24, 0, 0],
     ],
   },
 ];

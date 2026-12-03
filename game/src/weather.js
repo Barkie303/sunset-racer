@@ -52,6 +52,31 @@ export function drawSpray(g, cx, cy, speedPct, time) {
   }
 }
 
+// Falling snow for the glacier: slow flakes with a sideways drift,
+// bigger and softer than rain, pure function of time like the rain.
+export function drawSnow(g, W, H, time, speedPct) {
+  g.fillStyle = 'rgba(248,250,252,0.85)';
+  for (let i = 0; i < 200; i++) {
+    const fall = 90 + hash(i * 5 + 1) * 160;
+    const y = ((hash(i * 5 + 2) * H + time * fall) % (H + 30)) - 15;
+    const sway = Math.sin(time * 1.6 + i) * 22;
+    const x = ((hash(i * 5) * (W + 120) + time * (30 + speedPct * 120) + sway) % (W + 120)) - 60;
+    const r = 1.6 + hash(i * 5 + 3) * 3.4;
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  // powder kicked up behind the car
+  if (speedPct > 0.25) {
+    g.fillStyle = 'rgba(240,249,255,0.3)';
+    for (let i = 0; i < 22; i++) {
+      const cyc = (time * 2.8 + hash(i * 13)) % 1;
+      const side = i % 2 ? 1 : -1;
+      const x = W / 2 + side * (80 + cyc * 170) + (hash(i * 13 + 1) - 0.5) * 50;
+      const y = H - 26 - cyc * 52;
+      g.beginPath(); g.arc(x, y, 5 + cyc * 19, 0, 7); g.fill();
+    }
+  }
+}
+
 // Headlight pool on the road ahead + a soft glow around the car,
 // for the night and storm tracks.
 export function drawHeadlights(g, W, H, cx, cy, time) {
